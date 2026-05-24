@@ -4,7 +4,10 @@ This is a small functional simulator for a PCIe-style accelerator. It models
 the hardware/software interface that firmware or a low-level driver would use:
 
 - MMIO registers
-- PCIe BAR-like register access
+- PCIe config space
+- BAR0 assignment during enumeration
+- PCIe memory-space enable
+- BAR0 MMIO register access through a simulated root complex
 - command descriptors
 - DMA-like reads and writes
 - completion interrupts

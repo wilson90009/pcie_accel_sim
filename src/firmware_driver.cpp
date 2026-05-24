@@ -7,8 +7,10 @@
 
 namespace sim {
 
-FirmwareDriver::FirmwareDriver(AcceleratorDevice& device, SystemMemory& memory)
-    : device_(device), memory_(memory) {}
+FirmwareDriver::FirmwareDriver(pcie::RootComplex& root_complex,
+                               pcie::PciEndpoint& endpoint,
+                               SystemMemory& memory)
+    : root_complex_(root_complex), endpoint_(endpoint), memory_(memory) {}
 
 bool FirmwareDriver::vector_add(const std::vector<std::uint32_t>& a,
                                 const std::vector<std::uint32_t>& b,
@@ -38,11 +40,11 @@ bool FirmwareDriver::vector_add(const std::vector<std::uint32_t>& a,
     };
 
     memory_.write_command(command_addr, command);
-    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrLo),
-                       static_cast<std::uint32_t>(command_addr & 0xffffffffu));
-    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrHi),
-                       static_cast<std::uint32_t>(command_addr >> 32));
-    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::Control), kControlStart);
+    write_bar0(static_cast<std::uint32_t>(RegisterOffset::CommandAddrLo),
+               static_cast<std::uint32_t>(command_addr & 0xffffffffu));
+    write_bar0(static_cast<std::uint32_t>(RegisterOffset::CommandAddrHi),
+               static_cast<std::uint32_t>(command_addr >> 32));
+    write_bar0(static_cast<std::uint32_t>(RegisterOffset::Control), kControlStart);
 
     if (!wait_for_completion()) {
         return false;
@@ -68,27 +70,35 @@ bool FirmwareDriver::submit_bad_opcode_for_test() {
     };
 
     memory_.write_command(command_addr, command);
-    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrLo),
-                       static_cast<std::uint32_t>(command_addr & 0xffffffffu));
-    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrHi),
-                       static_cast<std::uint32_t>(command_addr >> 32));
-    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::Control), kControlStart);
+    write_bar0(static_cast<std::uint32_t>(RegisterOffset::CommandAddrLo),
+               static_cast<std::uint32_t>(command_addr & 0xffffffffu));
+    write_bar0(static_cast<std::uint32_t>(RegisterOffset::CommandAddrHi),
+               static_cast<std::uint32_t>(command_addr >> 32));
+    write_bar0(static_cast<std::uint32_t>(RegisterOffset::Control), kControlStart);
 
     return wait_for_completion();
 }
 
 bool FirmwareDriver::wait_for_completion() {
     for (int attempt = 0; attempt < 100; ++attempt) {
-        const auto interrupt = device_.read_mmio(static_cast<std::uint32_t>(RegisterOffset::InterruptStatus));
+        const auto interrupt = read_bar0(static_cast<std::uint32_t>(RegisterOffset::InterruptStatus));
         if ((interrupt & kInterruptComplete) != 0) {
-            device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::InterruptStatus), kInterruptComplete);
-            const auto status = device_.read_mmio(static_cast<std::uint32_t>(RegisterOffset::Status));
+            write_bar0(static_cast<std::uint32_t>(RegisterOffset::InterruptStatus), kInterruptComplete);
+            const auto status = read_bar0(static_cast<std::uint32_t>(RegisterOffset::Status));
             return (status & kStatusError) == 0;
         }
     }
 
     std::cout << "firmware timeout waiting for device completion\n";
     return false;
+}
+
+void FirmwareDriver::write_bar0(std::uint32_t offset, std::uint32_t value) {
+    root_complex_.mmio_write32(endpoint_.bar0_base() + offset, value);
+}
+
+std::uint32_t FirmwareDriver::read_bar0(std::uint32_t offset) const {
+    return root_complex_.mmio_read32(endpoint_.bar0_base() + offset);
 }
 
 std::uint64_t FirmwareDriver::allocate(std::size_t byte_count) {

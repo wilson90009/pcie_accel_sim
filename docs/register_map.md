@@ -1,4 +1,21 @@
-# Register Map
+# PCIe And Register Map
+
+The simulated device is exposed as a PCIe endpoint at bus `0`, device `1`,
+function `0`.
+
+## PCIe Config Space
+
+| Offset | Name | Description |
+| --- | --- | --- |
+| `0x00` | Vendor/Device ID | Vendor `0x1AE0`, device `0x00A1`. |
+| `0x04` | Command/Status | Bit 1 enables memory-space access. |
+| `0x10` | BAR0 | Base address for device MMIO registers. |
+| `0x2C` | Subsystem ID | Toy subsystem identifier. |
+
+During enumeration, the root complex assigns BAR0 and enables memory-space
+access before firmware can touch device registers.
+
+## BAR0 Register Map
 
 All offsets are relative to the simulated device BAR.
 

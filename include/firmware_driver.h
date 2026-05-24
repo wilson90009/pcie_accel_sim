@@ -4,13 +4,16 @@
 #include <vector>
 
 #include "accelerator_device.h"
+#include "pcie.h"
 #include "system_memory.h"
 
 namespace sim {
 
 class FirmwareDriver {
 public:
-    FirmwareDriver(AcceleratorDevice& device, SystemMemory& memory);
+    FirmwareDriver(pcie::RootComplex& root_complex,
+                   pcie::PciEndpoint& endpoint,
+                   SystemMemory& memory);
 
     bool vector_add(const std::vector<std::uint32_t>& a,
                     const std::vector<std::uint32_t>& b,
@@ -20,9 +23,12 @@ public:
 
 private:
     bool wait_for_completion();
+    void write_bar0(std::uint32_t offset, std::uint32_t value);
+    std::uint32_t read_bar0(std::uint32_t offset) const;
     std::uint64_t allocate(std::size_t byte_count);
 
-    AcceleratorDevice& device_;
+    pcie::RootComplex& root_complex_;
+    pcie::PciEndpoint& endpoint_;
     SystemMemory& memory_;
     std::uint64_t next_alloc_ = 0x1000;
 };

@@ -10,6 +10,7 @@ add_executable(pcie_accelerator_sim
     src/main.cpp
     src/accelerator_device.cpp
     src/firmware_driver.cpp
+    src/pcie.cpp
     src/system_memory.cpp
 )
 
