@@ -1,0 +1,101 @@
+#include "firmware_driver.h"
+
+#include <iostream>
+
+#include "command_descriptor.h"
+#include "registers.h"
+
+namespace sim {
+
+FirmwareDriver::FirmwareDriver(AcceleratorDevice& device, SystemMemory& memory)
+    : device_(device), memory_(memory) {}
+
+bool FirmwareDriver::vector_add(const std::vector<std::uint32_t>& a,
+                                const std::vector<std::uint32_t>& b,
+                                std::vector<std::uint32_t>& out) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+
+    const auto byte_count = a.size() * sizeof(std::uint32_t);
+    const auto src_a = allocate(byte_count);
+    const auto src_b = allocate(byte_count);
+    const auto dst = allocate(byte_count);
+    const auto command_addr = allocate(sizeof(CommandDescriptor));
+
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        const auto offset = static_cast<std::uint64_t>(i) * sizeof(std::uint32_t);
+        memory_.write_u32(src_a + offset, a[i]);
+        memory_.write_u32(src_b + offset, b[i]);
+    }
+
+    const CommandDescriptor command{
+        static_cast<std::uint32_t>(Opcode::VectorAdd),
+        static_cast<std::uint32_t>(a.size()),
+        src_a,
+        src_b,
+        dst,
+    };
+
+    memory_.write_command(command_addr, command);
+    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrLo),
+                       static_cast<std::uint32_t>(command_addr & 0xffffffffu));
+    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrHi),
+                       static_cast<std::uint32_t>(command_addr >> 32));
+    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::Control), kControlStart);
+
+    if (!wait_for_completion()) {
+        return false;
+    }
+
+    out.resize(a.size());
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const auto offset = static_cast<std::uint64_t>(i) * sizeof(std::uint32_t);
+        out[i] = memory_.read_u32(dst + offset);
+    }
+
+    return true;
+}
+
+bool FirmwareDriver::submit_bad_opcode_for_test() {
+    const auto command_addr = allocate(sizeof(CommandDescriptor));
+    const CommandDescriptor command{
+        0xdeadbeef,
+        1,
+        0,
+        0,
+        0,
+    };
+
+    memory_.write_command(command_addr, command);
+    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrLo),
+                       static_cast<std::uint32_t>(command_addr & 0xffffffffu));
+    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::CommandAddrHi),
+                       static_cast<std::uint32_t>(command_addr >> 32));
+    device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::Control), kControlStart);
+
+    return wait_for_completion();
+}
+
+bool FirmwareDriver::wait_for_completion() {
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        const auto interrupt = device_.read_mmio(static_cast<std::uint32_t>(RegisterOffset::InterruptStatus));
+        if ((interrupt & kInterruptComplete) != 0) {
+            device_.write_mmio(static_cast<std::uint32_t>(RegisterOffset::InterruptStatus), kInterruptComplete);
+            const auto status = device_.read_mmio(static_cast<std::uint32_t>(RegisterOffset::Status));
+            return (status & kStatusError) == 0;
+        }
+    }
+
+    std::cout << "firmware timeout waiting for device completion\n";
+    return false;
+}
+
+std::uint64_t FirmwareDriver::allocate(std::size_t byte_count) {
+    const auto aligned = (byte_count + 7u) & ~static_cast<std::size_t>(7u);
+    const auto address = next_alloc_;
+    next_alloc_ += aligned;
+    return address;
+}
+
+} // namespace sim
